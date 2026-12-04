@@ -92,6 +92,7 @@ function showKinds(subject) {
 
 function showMistakes(subject = null, history = false) {
   reset(subject || '错题本', history ? '错题历史' : '待重做');
+  screen.append(button('返回首页', showHome));
   const records = Object.entries(state.mistakes).filter(([id, record]) => bank.has(id) && (history || record.pending));
   const items = list();
   if (!subject) {
