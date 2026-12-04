@@ -1,0 +1,2 @@
+self.OFFLINE_BUILD = "6e338a5b58d9";
+self.OFFLINE_FILES = ["index.html", "style.css", "app.js", "bank.js", "media/0255d9a75662a4422d.png", "media/33d2111e36385e51b8.png", "media/43257a5dfcb361cb6f.png", "media/4c165785fc0d0b0edd.png", "media/6a2cf88dbcca1c94f1.png", "media/6b8e10ab46e83e7fb9.png", "media/84b6b3534292403349.png", "media/98feee81ea4a6cf147.png", "media/9a84be169da670b104.png", "media/a2f90ea329a5f85676.png", "media/af16f9cbebe4bba61c.png", "media/ba6115b2b5b5355417.png", "media/cfd38037bf4ba112b0.png", "media/fd808467127d74ce9d.png"];

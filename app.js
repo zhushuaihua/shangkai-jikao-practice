@@ -1,0 +1,292 @@
+'use strict';
+
+const bank = new Map(questionBank.map(question => [question.id, question]));
+const subjects = ['软件工程', '操作系统', '数据库原理及应用'];
+const storageKey = 'shangkai-review-v1';
+const screen = document.querySelector('#screen');
+const figure = document.querySelector('#figure');
+let storageAvailable = true;
+let state = { sessions: {}, mistakes: {} };
+try {
+  const saved = localStorage.getItem(storageKey);
+  if (saved) state = JSON.parse(saved);
+} catch {
+  storageAvailable = false;
+}
+
+function store() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    storageAvailable = true;
+  } catch {
+    storageAvailable = false;
+  }
+}
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function button(label, action, className = 'quiet') {
+  const node = element('button', label, className);
+  node.type = 'button';
+  node.addEventListener('click', action);
+  return node;
+}
+
+function reset(title, detail) {
+  screen.replaceChildren(element('h1', title));
+  if (detail) screen.append(element('p', detail, 'lede'));
+  if (!storageAvailable) screen.append(element('p', '当前浏览器无法保存记录，请保持此页打开。', 'lede'));
+  window.scrollTo(0, 0);
+}
+
+function tile(label, detail, action) {
+  const node = button(label, action, 'card tile');
+  node.append(element('span', detail));
+  return node;
+}
+
+function list() {
+  const section = element('div', null, 'stack');
+  screen.append(section);
+  return section;
+}
+
+function shuffle(items) {
+  const result = [...items];
+  for (let index = result.length - 1; index > 0; index--) {
+    const random = Math.floor(Math.random() * (index + 1));
+    [result[index], result[random]] = [result[random], result[index]];
+  }
+  return result;
+}
+
+function showHome() {
+  reset('选一门课', '按题型专项练习');
+  const courses = list();
+  for (const subject of subjects) {
+    const count = questionBank.filter(q => q.subject === subject).length;
+    courses.append(tile(subject, count + ' 题', () => showKinds(subject)));
+  }
+  const pending = Object.values(state.mistakes).filter(record => record.pending).length;
+  list().append(tile('错题本', pending + ' 题待重做', () => showMistakes()));
+}
+
+function showKinds(subject) {
+  reset(subject, '选择题型');
+  const kinds = list();
+  const pool = questionBank.filter(q => q.subject === subject);
+  for (const kind of new Set(pool.map(q => q.kind))) {
+    const ids = pool.filter(q => q.kind === kind).map(q => q.id);
+    const key = subject + '/' + kind;
+    const session = state.sessions[key];
+    const detail = session?.queue.length ? '继续 · ' + (session.done + 1) + '/' + session.total : ids.length + ' 题';
+    kinds.append(tile(kind, detail, () => start(key, ids, subject, kind)));
+  }
+  screen.append(button('返回科目', showHome));
+}
+
+function showMistakes(subject = null, history = false) {
+  reset(subject || '错题本', history ? '错题历史' : '待重做');
+  const records = Object.entries(state.mistakes).filter(([id, record]) => bank.has(id) && (history || record.pending));
+  const items = list();
+  if (!subject) {
+    for (const name of subjects) {
+      const count = records.filter(([id]) => bank.get(id).subject === name).length;
+      items.append(tile(name, count + ' 题', () => showMistakes(name, history)));
+    }
+  } else {
+    const ids = records.filter(([id]) => bank.get(id).subject === subject).map(([id]) => id);
+    const key = 'errors/' + subject;
+    const resume = state.sessions[key]?.queue.length;
+    if (!history && (ids.length || resume)) {
+      items.append(button(resume ? '继续重做' : '随机重做', () => start(key, ids, subject, '错题重做'), 'primary'));
+    }
+    for (const id of ids) {
+      const q = bank.get(id);
+      const record = state.mistakes[id];
+      items.append(tile(q.stem.slice(0, 52), record.pending ? '待重做' : '已掌握',
+        () => start('error/' + id, [id], subject, '错题重做')));
+    }
+    if (!ids.length) items.append(element('p', '这里暂时没有题目。', 'meta'));
+  }
+  const actions = element('div', null, 'actions');
+  actions.append(button(history ? '查看待重做' : '查看历史', () => showMistakes(subject, !history)));
+  if (subject) actions.append(button('返回错题本', () => showMistakes(null, history)));
+  screen.append(actions);
+}
+
+function start(key, ids, subject, kind) {
+  const existing = state.sessions[key];
+  if (!existing?.queue.length || existing.queue.some(id => !bank.has(id))) {
+    state.sessions[key] = { queue: shuffle(ids), total: ids.length, done: 0, subject, kind, current: null };
+    store();
+  }
+  showQuestion(key);
+}
+
+function images(parent, paths = []) {
+  for (const path of paths) {
+    const trigger = button(null, () => {
+      figure.querySelector('img').src = path;
+      figure.showModal();
+    }, 'picture');
+    trigger.setAttribute('aria-label', '查看大图');
+    const image = element('img');
+    image.src = path;
+    image.alt = '题目图示';
+    trigger.append(image);
+    parent.append(trigger);
+  }
+}
+
+function finishAttempt(question, result) {
+  const previous = state.mistakes[question.id];
+  if (result === 'wrong') {
+    state.mistakes[question.id] = { pending: true, errors: (previous?.errors || 0) + 1 };
+  } else if (previous) {
+    previous.pending = false;
+  }
+}
+
+function showQuestion(key) {
+  const session = state.sessions[key];
+  if (!session.queue.length) {
+    reset('本轮完成', session.subject + ' · ' + session.kind + ' · 已完成 ' + session.done + ' 题');
+    list().append(button(key.startsWith('error') ? '返回错题本' : '返回题型',
+      () => key.startsWith('error') ? showMistakes(session.subject) : showKinds(session.subject), 'primary'));
+    return;
+  }
+  const question = bank.get(session.queue[0]);
+  if (!session.current) {
+    session.current = { order: shuffle(question.options?.map((_, index) => index) || []), selected: [], draft: '', result: null };
+    store();
+  }
+  const current = session.current;
+  const auto = Boolean(question.answer);
+  const instant = question.kind === '单选题' || question.kind === '判断题';
+  reset(session.kind, session.subject + ' · ' + (session.done + 1) + ' / ' + session.total);
+  const progress = element('progress');
+  progress.max = session.total;
+  progress.value = session.done;
+  progress.setAttribute('aria-label', '本轮进度');
+  const card = element('article', null, 'card');
+  screen.append(progress, card);
+  card.append(element('p', question.stem, 'stem'));
+  images(card, question.images);
+  const actions = element('div', null, 'actions');
+  let submit;
+
+  function result(value) {
+    current.result = value;
+    if (value !== 'review') finishAttempt(question, value);
+    store();
+    showQuestion(key);
+    screen.querySelector('.feedback')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function goNext(skip) {
+    const id = session.queue.shift();
+    if (skip) session.queue.push(id);
+    else session.done++;
+    session.current = null;
+    store();
+    showQuestion(key);
+  }
+
+  function updateSubmit() {
+    if (!submit || !auto) return;
+    submit.disabled = question.options ? current.selected.length === 0 : !current.draft.trim();
+  }
+
+  if (question.options) {
+    const choices = element('div', null, 'stack');
+    for (const [position, index] of current.order.entries()) {
+      const control = button(null, () => {
+        const selected = current.selected.includes(index);
+        current.selected = question.kind === '多选题'
+          ? selected ? current.selected.filter(item => item !== index) : [...current.selected, index]
+          : [index];
+        for (const [i, node] of [...choices.children].entries()) {
+          node.setAttribute('aria-pressed', current.selected.includes(current.order[i]));
+        }
+        if (instant) return result(question.answer.includes(index) ? 'correct' : 'wrong');
+        updateSubmit();
+        store();
+      }, 'choice');
+      control.append(element('span', String.fromCharCode(65 + position), 'letter'), element('span', question.options[index]));
+      control.setAttribute('aria-pressed', current.selected.includes(index));
+      control.disabled = Boolean(current.result);
+      if (current.result === 'wrong' && question.answer.includes(index)) control.dataset.correct = '';
+      if (current.result === 'wrong' && current.selected.includes(index) && !question.answer.includes(index)) control.dataset.wrong = '';
+      choices.append(control);
+    }
+    card.append(choices);
+  } else {
+    const draft = element(auto ? 'input' : 'textarea', null, auto ? 'blank' : '');
+    if (auto) draft.type = 'text';
+    draft.value = current.draft;
+    draft.placeholder = auto ? '输入答案' : '输入答案（可选）';
+    draft.setAttribute('aria-label', draft.placeholder);
+    draft.readOnly = Boolean(current.result);
+    draft.addEventListener('input', () => {
+      current.draft = draft.value;
+      store();
+      updateSubmit();
+    });
+    const fields = element('div', null, 'stack');
+    fields.append(draft);
+    card.append(fields);
+  }
+
+  if (!current.result) {
+    submit = button(auto ? '提交答案' : '查看参考答案', () => {
+      if (!auto) return result('review');
+      const correct = question.options
+        ? current.selected.length === question.answer.length && current.selected.every(index => question.answer.includes(index))
+        : question.answer[0].some(answer => normalize(answer) === normalize(current.draft));
+      result(correct ? 'correct' : 'wrong');
+    }, 'primary');
+    updateSubmit();
+    if (!instant) actions.append(submit);
+    actions.append(button('跳过', () => goNext(true)), button('不会，查看答案', () => result('wrong')));
+  } else {
+    const feedback = element('section', null, 'feedback');
+    feedback.dataset.result = current.result;
+    feedback.setAttribute('role', 'status');
+    const label = { correct: '答对了', wrong: '已加入错题本', review: '参考答案' }[current.result];
+    feedback.append(element('h2', label));
+    if (current.result !== 'correct') {
+      const reference = question.options ? question.answer.map(index => question.options[index]).join('；') : question.reference;
+      feedback.append(element('p', reference || '题库未提供参考答案。', 'reference'));
+      if (question.explanation) feedback.append(element('p', question.explanation));
+      images(feedback, question.referenceImages);
+    }
+    card.append(feedback);
+    if (current.result === 'review') {
+      actions.append(button('答对了', () => result('correct'), 'primary'), button('需要重练', () => result('wrong')));
+    } else {
+      actions.append(button(session.queue.length > 1 ? '下一题' : '完成本轮', () => goNext(false), 'primary'));
+    }
+  }
+  card.append(actions);
+}
+
+function normalize(value) {
+  return value.normalize('NFKC').trim();
+}
+
+figure.querySelector('button').addEventListener('click', () => figure.close());
+document.querySelector('#home').addEventListener('click', showHome);
+document.querySelector('#mistakes').addEventListener('click', () => showMistakes());
+showHome();
+
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {
+    // The static page is still usable online if offline storage is unavailable.
+  });
+}
