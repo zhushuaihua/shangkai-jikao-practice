@@ -6,6 +6,7 @@ const storageKey = 'shangkai-review-v1';
 const screen = document.querySelector('#screen');
 const figure = document.querySelector('#figure');
 let storageAvailable = true;
+let manualUpdate = false;
 let state = { sessions: {}, mistakes: {} };
 try {
   const saved = localStorage.getItem(storageKey);
@@ -74,6 +75,38 @@ function showHome() {
   }
   const pending = Object.values(state.mistakes).filter(record => record.pending).length;
   list().append(tile('错题本', pending + ' 题待重做', () => showMistakes()));
+  const update = button('更新系统', () => refreshSystem(update, status));
+  const status = element('p', null, 'meta');
+  status.setAttribute('role', 'status');
+  screen.append(update, status);
+}
+
+async function refreshSystem(control, status) {
+  if (!window.confirm('更新系统会清除本机的错题、练习进度和成绩，确定继续吗？')) return;
+  control.disabled = true;
+  manualUpdate = true;
+  status.textContent = '正在检查更新…';
+  try {
+    if (!/^https?:$/.test(location.protocol)) throw new Error('Requires hosted page');
+    const manifest = new URL('./offline-files.js', location.href);
+    manifest.searchParams.set('check', Date.now());
+    const response = await fetch(manifest, { cache: 'no-store' });
+    if (!response.ok) throw new Error('Update check failed');
+    const registration = await navigator.serviceWorker?.getRegistration();
+    if (registration) await registration.update();
+    localStorage.removeItem(storageKey);
+    state = { sessions: {}, mistakes: {} };
+    location.reload();
+  } catch {
+    manualUpdate = false;
+    status.textContent = '更新未完成，请联网后重试。';
+    control.disabled = false;
+  }
+}
+
+function accuracy(score) {
+  return new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 })
+    .format(score.correct / score.total);
 }
 
 function showKinds(subject) {
@@ -85,7 +118,13 @@ function showKinds(subject) {
     const key = subject + '/' + kind;
     const session = state.sessions[key];
     const detail = session?.queue.length ? '继续 · ' + (session.done + 1) + '/' + session.total : ids.length + ' 题';
-    kinds.append(tile(kind, detail, () => start(key, ids, subject, kind)));
+    const last = state.results?.[key];
+    const control = tile(kind, detail, () => start(key, ids, subject, kind));
+    if (last) {
+      const summary = element('span', '上轮正确率 ' + accuracy(last));
+      control.lastElementChild.append(element('br'), summary);
+    }
+    kinds.append(control);
   }
   screen.append(button('返回科目', showHome));
 }
@@ -124,7 +163,7 @@ function showMistakes(subject = null, history = false) {
 function start(key, ids, subject, kind) {
   const existing = state.sessions[key];
   if (!existing?.queue.length || existing.queue.some(id => !bank.has(id))) {
-    state.sessions[key] = { queue: shuffle(ids), total: ids.length, done: 0, subject, kind, current: null };
+    state.sessions[key] = { queue: shuffle(ids), total: ids.length, done: 0, correct: 0, subject, kind, current: null };
     store();
   }
   showQuestion(key);
@@ -158,6 +197,16 @@ function showQuestion(key) {
   const session = state.sessions[key];
   if (!session.queue.length) {
     reset('本轮完成', session.subject + ' · ' + session.kind + ' · 已完成 ' + session.done + ' 题');
+    if (!key.startsWith('error') && session.total > 0) {
+      const score = element('section', null, 'card');
+      if (Number.isInteger(session.correct)) {
+        score.append(element('h2', '本轮正确率 ' + accuracy(session)),
+          element('p', '答对 ' + session.correct + ' / ' + session.total + ' 题'));
+      } else {
+        score.append(element('p', '本轮有更新前的答题记录。下一完整轮可查看正确率。'));
+      }
+      screen.append(score);
+    }
     list().append(button(key.startsWith('error') ? '返回错题本' : '返回题型',
       () => key.startsWith('error') ? showMistakes(session.subject) : showKinds(session.subject), 'primary'));
     return;
@@ -193,7 +242,15 @@ function showQuestion(key) {
   function goNext(skip) {
     const id = session.queue.shift();
     if (skip) session.queue.push(id);
-    else session.done++;
+    else {
+      if (session.done === 0) session.correct = 0;
+      session.done++;
+      if (Number.isInteger(session.correct) && current.result === 'correct') session.correct++;
+      if (!session.queue.length && !key.startsWith('error') && Number.isInteger(session.correct)) {
+        state.results ??= {};
+        state.results[key] = { correct: session.correct, total: session.total };
+      }
+    }
     session.current = null;
     store();
     showQuestion(key);
@@ -289,7 +346,7 @@ showHome();
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   let hadController = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadController) location.reload();
+    if (hadController && !manualUpdate) location.reload();
     hadController = true;
   });
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {
