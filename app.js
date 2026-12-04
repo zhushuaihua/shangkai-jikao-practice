@@ -287,7 +287,12 @@ document.querySelector('#mistakes').addEventListener('click', () => showMistakes
 showHome();
 
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {
+  let hadController = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController) location.reload();
+    hadController = true;
+  });
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {
     // The static page is still usable online if offline storage is unavailable.
   });
 }

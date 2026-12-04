@@ -9,7 +9,7 @@ const assets = new Set(OFFLINE_FILES.map(file => new URL(file, scope).href));
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache =>
     cache.addAll(OFFLINE_FILES.map(file => new Request(new URL(file, scope), { cache: 'reload' })))
-  ));
+  ).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
