@@ -359,7 +359,7 @@ function showQuestion(key) {
 }
 
 function normalize(value) {
-  return value.normalize('NFKC').trim();
+  return value.normalize('NFKC').replace(/\s+/g, '').replace(/、/g, ',');
 }
 
 figure.querySelector('button').addEventListener('click', () => figure.close());
