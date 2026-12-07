@@ -51,3 +51,7 @@ textarea { min-height: 108px; resize: vertical; }
 dialog { border: 1px solid var(--line); border-radius: 14px; max-width: 96vw; max-height: 94dvh; }
 dialog::backdrop { background: #172340a8; }
 dialog img { display: block; max-width: none; margin-top: 8px; }
+
+.study-answer { color: #a51e25; background: #ffebed; border-radius: 4px; font-weight: 750; padding: 0 4px; }
+.study-reference { margin-top: 16px; border-left: 3px solid #a51e25; border-radius: 8px; background: #fff4f4; padding: 12px; }
+.study-reference h2 { color: #a51e25; }

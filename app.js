@@ -226,7 +226,16 @@ function showQuestion(key) {
   progress.setAttribute('aria-label', '本轮进度');
   const card = element('article', null, 'card');
   screen.append(progress, card);
-  card.append(element('p', question.stem, 'stem'));
+  const fill = !question.options && question.kind === '填空题'
+    && question.stem.split(/_{2,}/).length === 2 && question.reference && !question.reference.includes('\n');
+  const stem = element('p', question.stem, 'stem');
+  if (fill) {
+    const [before, after] = question.stem.split(/_{2,}/);
+    const repeatedSuffix = ['继承', '图'].find(suffix => after.startsWith(suffix) && question.reference.endsWith(suffix));
+    stem.replaceChildren(before, element('mark', question.reference, 'study-answer'),
+      repeatedSuffix ? after.slice(repeatedSuffix.length) : after);
+  }
+  card.append(stem);
   images(card, question.images);
   const actions = element('div', null, 'actions');
   let submit;
@@ -257,7 +266,7 @@ function showQuestion(key) {
   }
 
   function updateSubmit() {
-    if (!submit || !auto) return;
+    if (!submit) return;
     submit.disabled = question.options ? current.selected.length === 0 : !current.draft.trim();
   }
 
@@ -285,10 +294,17 @@ function showQuestion(key) {
     }
     card.append(choices);
   } else {
+    if (!fill) {
+      const reference = element('section', null, 'study-reference');
+      reference.append(element('h2', '参考答案'));
+      if (question.reference) reference.append(element('p', question.reference, 'reference'));
+      images(reference, question.referenceImages);
+      card.append(reference);
+    }
     const draft = element(auto ? 'input' : 'textarea', null, auto ? 'blank' : '');
     if (auto) draft.type = 'text';
     draft.value = current.draft;
-    draft.placeholder = auto ? '输入答案' : '输入答案（可选）';
+    draft.placeholder = '对照答案输入一遍';
     draft.setAttribute('aria-label', draft.placeholder);
     draft.readOnly = Boolean(current.result);
     draft.addEventListener('input', () => {
@@ -302,7 +318,7 @@ function showQuestion(key) {
   }
 
   if (!current.result) {
-    submit = button(auto ? '提交答案' : '查看参考答案', () => {
+    submit = button(question.options ? '提交答案' : auto ? '核对输入' : '完成对照', () => {
       if (!auto) return result('review');
       const correct = question.options
         ? current.selected.length === question.answer.length && current.selected.every(index => question.answer.includes(index))
@@ -311,22 +327,24 @@ function showQuestion(key) {
     }, 'primary');
     updateSubmit();
     if (!instant) actions.append(submit);
-    actions.append(button('跳过', () => goNext(true)), button('不会，查看答案', () => result('wrong')));
+    actions.append(button('跳过', () => goNext(true)));
+    if (question.options) actions.append(button('不会，查看答案', () => result('wrong')));
   } else {
     const feedback = element('section', null, 'feedback');
     feedback.dataset.result = current.result;
     feedback.setAttribute('role', 'status');
-    const label = { correct: '答对了', wrong: '已加入错题本', review: '参考答案' }[current.result];
+    const label = { correct: question.options ? '答对了' : '对照完成', wrong: '已加入错题本', review: '对照练习自评' }[current.result];
     feedback.append(element('h2', label));
     if (current.result !== 'correct') {
-      const reference = question.options ? question.answer.map(index => question.options[index]).join('；') : question.reference;
-      feedback.append(element('p', reference || '题库未提供参考答案。', 'reference'));
-      if (question.explanation) feedback.append(element('p', question.explanation));
-      images(feedback, question.referenceImages);
+      if (question.options) {
+        const reference = question.answer.map(index => question.options[index]).join('；');
+        feedback.append(element('p', reference, 'reference'));
+      }
+      if (current.result === 'wrong' && question.explanation) feedback.append(element('p', question.explanation));
     }
     card.append(feedback);
     if (current.result === 'review') {
-      actions.append(button('答对了', () => result('correct'), 'primary'), button('需要重练', () => result('wrong')));
+      actions.append(button('已完成', () => result('correct'), 'primary'), button('需要重练', () => result('wrong')));
     } else {
       actions.append(button(session.queue.length > 1 ? '下一题' : '完成本轮', () => goNext(false), 'primary'));
     }
