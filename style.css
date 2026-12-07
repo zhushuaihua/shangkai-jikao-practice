@@ -55,3 +55,7 @@ dialog img { display: block; max-width: none; margin-top: 8px; }
 .study-answer { color: #a51e25; background: #ffebed; border-radius: 4px; font-weight: 750; padding: 0 4px; }
 .study-reference { margin-top: 16px; border-left: 3px solid #a51e25; border-radius: 8px; background: #fff4f4; padding: 12px; }
 .study-reference h2 { color: #a51e25; }
+
+.bar { flex-wrap: wrap; gap: 4px 10px; }
+.answer-switch { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: .875rem; cursor: pointer; }
+.answer-switch input { width: 17px; height: 17px; margin: 0; accent-color: var(--blue); }

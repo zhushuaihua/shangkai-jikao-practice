@@ -5,6 +5,8 @@ const subjects = ['软件工程', '操作系统', '数据库原理及应用'];
 const storageKey = 'shangkai-review-v1';
 const screen = document.querySelector('#screen');
 const figure = document.querySelector('#figure');
+const hideAnswers = document.querySelector('#hide-answers');
+let refreshQuestion = null;
 let storageAvailable = true;
 let manualUpdate = false;
 let state = { sessions: {}, mistakes: {} };
@@ -39,6 +41,8 @@ function button(label, action, className = 'quiet') {
 }
 
 function reset(title, detail) {
+  refreshQuestion = null;
+  hideAnswers.checked = Boolean(state.hideAnswers);
   screen.replaceChildren(element('h1', title));
   if (detail) screen.append(element('p', detail, 'lede'));
   if (!storageAvailable) screen.append(element('p', '当前浏览器无法保存记录，请保持此页打开。', 'lede'));
@@ -226,7 +230,9 @@ function showQuestion(key) {
   progress.setAttribute('aria-label', '本轮进度');
   const card = element('article', null, 'card');
   screen.append(progress, card);
-  const fill = !question.options && question.kind === '填空题'
+  const showReference = !question.options && !state.hideAnswers;
+  if (!question.options) refreshQuestion = () => showQuestion(key);
+  const fill = showReference && question.kind === '填空题'
     && question.stem.split(/_{2,}/).length === 2 && question.reference && !question.reference.includes('\n');
   const stem = element('p', question.stem, 'stem');
   if (fill) {
@@ -294,7 +300,7 @@ function showQuestion(key) {
     }
     card.append(choices);
   } else {
-    if (!fill) {
+    if (showReference && !fill) {
       const reference = element('section', null, 'study-reference');
       reference.append(element('h2', '参考答案'));
       if (question.reference) reference.append(element('p', question.reference, 'reference'));
@@ -304,7 +310,7 @@ function showQuestion(key) {
     const draft = element(auto ? 'input' : 'textarea', null, auto ? 'blank' : '');
     if (auto) draft.type = 'text';
     draft.value = current.draft;
-    draft.placeholder = '对照答案输入一遍';
+    draft.placeholder = showReference ? '对照答案输入一遍' : '输入你的答案';
     draft.setAttribute('aria-label', draft.placeholder);
     draft.readOnly = Boolean(current.result);
     draft.addEventListener('input', () => {
@@ -340,7 +346,7 @@ function showQuestion(key) {
         const reference = question.answer.map(index => question.options[index]).join('；');
         feedback.append(element('p', reference, 'reference'));
       }
-      if (current.result === 'wrong' && question.explanation) feedback.append(element('p', question.explanation));
+      if (current.result === 'wrong' && (question.options || showReference) && question.explanation) feedback.append(element('p', question.explanation));
     }
     card.append(feedback);
     if (current.result === 'review') {
@@ -359,6 +365,11 @@ function normalize(value) {
 figure.querySelector('button').addEventListener('click', () => figure.close());
 document.querySelector('#home').addEventListener('click', showHome);
 document.querySelector('#mistakes').addEventListener('click', () => showMistakes());
+hideAnswers.addEventListener('change', () => {
+  state.hideAnswers = hideAnswers.checked;
+  store();
+  refreshQuestion?.();
+});
 showHome();
 
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
